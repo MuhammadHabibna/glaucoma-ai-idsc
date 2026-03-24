@@ -71,8 +71,8 @@ def check_fundus_shape(img_rgb: np.ndarray) -> tuple:
     dark_pixels = np.sum(L < 30)
     dark_ratio = dark_pixels / total_pixels
 
-    if dark_ratio < 0.10:
-        # Very few dark pixels → likely a natural photo / screenshot
+    if dark_ratio < 0.20:
+        # Fundus images must have at least ~20% pitch black borders from camera aperture
         return False, f"Tidak terdeteksi sebagai foto fundus retina (dark border terlalu kecil: {dark_ratio:.0%})", 0.0
 
     # ── b) Bright circular region check ──────────────────────────────────
@@ -90,21 +90,20 @@ def check_fundus_shape(img_rgb: np.ndarray) -> tuple:
     bright_area = cv2.contourArea(largest)
     bright_ratio = bright_area / total_pixels
 
-    if bright_ratio < 0.08:
+    if bright_ratio < 0.15:
         return False, f"Region retina terlalu kecil (area: {bright_ratio:.0%} dari gambar)", 0.0
-    if bright_ratio > 0.90:
+    if bright_ratio > 0.80:
         return False, f"Seluruh gambar terang — bukan foto fundus dengan bingkai hitam ({bright_ratio:.0%})", 0.0
 
-    # Aspect ratio check: fundus is roughly circular
+    # Aspect ratio check: fundus ROI must be roughly a perfect circle
     aspect = bw / bh if bh > 0 else 0
-    if aspect < 0.35 or aspect > 2.8:
-        return False, f"Bentuk region tidak bulat/oval (aspect ratio: {aspect:.2f}) — bukan fundus retina", 0.0
+    if aspect < 0.7 or aspect > 1.3:
+        return False, f"Bentuk region tidak bulat sempurna (aspect ratio: {aspect:.2f}) — bukan fundus retina", 0.0
 
     # ── Score: combination of dark border + circularity ──────────────────
-    # Ideal dark_ratio for fundus: ~0.25–0.60
-    dark_score = min(dark_ratio / 0.35, 1.0)
-    circ_score = 1.0 - abs(aspect - 1.0) / 1.5  # closer to 1.0 = more circular
-    shape_score = round((dark_score + circ_score) / 2, 3)
+    dark_score = min(dark_ratio / 0.40, 1.0)
+    circ_score = 1.0 - abs(aspect - 1.0) / 0.3  # closer to 1.0 = more circular
+    shape_score = round(max((dark_score + circ_score) / 2, 0.0), 3)
 
     return True, "OK", shape_score
 
@@ -146,18 +145,18 @@ def check_fundus_color(img_rgb: np.ndarray) -> tuple:
     # ── Saturation check ─────────────────────────────────────────────────
     mean_saturation = S_roi.mean()
 
-    # Grayscale images: saturation near 0
-    if mean_saturation < 15:
-        return False, f"Gambar tampak grayscale/hitam-putih (saturasi sangat rendah: {mean_saturation:.0f})", 0.0
+    # Grayscale images or weakly colored diagrams: saturation is low
+    if mean_saturation < 35:
+        return False, f"Gambar tidak memiliki ketajaman warna fundus (saturasi: {mean_saturation:.0f} < 35)", 0.0
 
-    if warm_ratio < 0.20:
+    if warm_ratio < 0.35:
         return False, (
-            f"Warna tidak sesuai foto fundus retina "
-            f"(warm hue: {warm_ratio:.0%}, harusnya ≥20%). "
-            f"Pastikan mengupload foto fundus retina, bukan foto biasa."
+            f"Warna tidak dominan merah/oranye fundus "
+            f"(warm hue: {warm_ratio:.0%}, harusnya ≥35%). "
+            f"Bukan foto medis retina yang valid."
         ), 0.0
 
-    color_score = round(min(warm_ratio / 0.45, 1.0) * min(mean_saturation / 60, 1.0), 3)
+    color_score = round(min(warm_ratio / 0.60, 1.0) * min(mean_saturation / 90, 1.0), 3)
     return True, "OK", color_score
 
 

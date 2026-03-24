@@ -85,8 +85,8 @@ class MLPClassifier(nn.Module):
 def load_efficientnet() -> nn.Module:
     global _efficientnet
     if _efficientnet is None:
-        print("[InferenceEngine] Loading EfficientNet-B4...")
-        net = models.efficientnet_b4(weights=None)
+        print("[InferenceEngine] Loading EfficientNet-B4 (ImageNet pretrained)...")
+        net = models.efficientnet_b4(weights='DEFAULT')
         net.classifier = nn.Identity()  # output 1792-dim embeddings
         net = net.to(DEVICE)
         net.eval()
