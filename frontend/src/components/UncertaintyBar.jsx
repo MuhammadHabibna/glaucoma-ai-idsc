@@ -26,7 +26,7 @@ export default function UncertaintyBar({ uncertainty }) {
       <div className="flex items-center gap-2">
         <div className="w-1 h-5 rounded-full bg-yellow-400" />
         <h3 className="text-sm font-semibold text-medical-text">Uncertainty Estimation</h3>
-        <span className="text-[10px] text-medical-muted ml-auto">MC Dropout · 50 passes</span>
+        <span className="text-[10px] text-medical-muted ml-auto">MC Dropout · 1000 passes</span>
       </div>
 
       {/* Ambiguous Alert */}

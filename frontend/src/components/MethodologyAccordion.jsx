@@ -24,7 +24,7 @@ const STAGES = [
   },
   {
     title: '5. Uncertainty & Explainability',
-    description: 'Reliabilitas prediksi diukur dengan Monte Carlo Dropout secara dinamis di inference time (50 forward passes). Jika variansi (ketidakpastian) melebihi threshold, sistem memberikan peringatan Ambigu. Analisis kemudian diselesaikan dengan Grad-CAM heatmap overlay dari EfficientNet yang menampilkan lokalisasi piksel spesifik penyebab diagnosis Glaucoma.',
+    description: 'Reliabilitas prediksi diukur dengan Monte Carlo Dropout secara dinamis di inference time (1000 forward passes). Jika variansi (ketidakpastian) melebihi threshold, sistem memberikan peringatan Ambigu. Analisis kemudian diselesaikan dengan Grad-CAM heatmap overlay dari EfficientNet yang menampilkan lokalisasi piksel spesifik penyebab diagnosis Glaucoma.',
     icon: '📊',
   },
 ];

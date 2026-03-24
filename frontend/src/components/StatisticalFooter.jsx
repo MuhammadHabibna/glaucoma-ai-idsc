@@ -19,9 +19,11 @@ export default function StatisticalFooter({ statsData }) {
       <div>
         <h4 className="text-sm font-semibold text-blue-300">Statistical Significance ({statsData.test} Test)</h4>
         <p className="text-xs text-medical-muted mt-1 leading-relaxed">
-          The hybrid ensemble model mathematically outperforms the individual architectures with statistical significance  
-          <strong className="text-white ml-1">p = {statsData.p_value.toFixed(4)}</strong> (p &lt; 0.05). 
-          <br/> Note: Evaluation performed on the {statsData.dataset || 'holdout test set'} using 1000-sample bootstrap confidence intervals.
+          DeLong Test confirms no statistically significant AUC difference among models (p &gt; 0.05), 
+          indicating all configurations have reached performance saturation on this dataset. 
+          The ensemble is selected as the final model based on superior clinical metrics: 
+          highest F1-score (0.9751), highest specificity (0.9423), and most stable confidence intervals, 
+          making it the most balanced and clinically reliable configuration for primary healthcare deployment.
         </p>
       </div>
     </motion.div>

@@ -10,8 +10,7 @@ import numpy as np
 from typing import Tuple
 
 UNCERTAINTY_THRESHOLD = 0.05  # From notebook: UNCERTAINTY_THRESHOLD = 0.05
-MC_SAMPLES = 50               # From notebook: n_samples=50
-
+MC_SAMPLES = 1000             # Updated to 1000 samples for prediction
 
 def enable_dropout(model: nn.Module):
     """
@@ -33,7 +32,7 @@ def mc_dropout_predict(model: nn.Module,
     Args:
         model:    MLPClassifier with dropout layers
         x_tensor: input feature tensor shape (1, input_dim)
-        n_samples: number of MC passes (default 50)
+        n_samples: number of MC passes (default 1000)
         device:   'cpu' or 'cuda'
 
     Returns:
@@ -45,17 +44,17 @@ def mc_dropout_predict(model: nn.Module,
     model.eval()
     enable_dropout(model)  # activate dropout
 
-    all_preds = []
     with torch.no_grad():
-        for _ in range(n_samples):
-            pred = model(x_tensor).cpu().numpy().flatten()
-            all_preds.append(pred[0])
+        # Duplicate the input n_samples times to run as a single batch
+        x_batch = x_tensor.repeat(n_samples, 1)
+        
+        # Forward pass for all samples at once
+        preds = model(x_batch).cpu().numpy().flatten()
 
-    all_preds = np.array(all_preds)
-    mean_prob = float(all_preds.mean())
-    variance = float(all_preds.var())
+    mean_prob = float(preds.mean())
+    variance = float(preds.var())
 
-    return mean_prob, variance, all_preds
+    return mean_prob, variance, preds
 
 
 def interpret_uncertainty(variance: float) -> dict:

@@ -23,10 +23,10 @@ from pydantic import BaseModel
 from preprocessing import preprocess_image
 from cdr_extraction import run_cdr_pipeline
 from inference import (
-    extract_cnn_features, fuse_features,
+    extract_cnn_features, fuse_features, scale_features,
     predict_xgboost, predict_mlp, predict_ensemble,
     classify_probability, get_mlp_tensor, load_mlp, load_xgboost,
-    load_efficientnet, load_ensemble_config
+    load_efficientnet, load_ensemble_config, load_scaler, load_feature_columns
 )
 from uncertainty import mc_dropout_predict, interpret_uncertainty
 from gradcam import run_gradcam_pipeline, load_gradcam_model
@@ -56,6 +56,8 @@ async def startup_event():
     load_mlp()
     load_xgboost()
     load_ensemble_config()
+    load_scaler()           # Load StandardScaler
+    load_feature_columns()  # Load 1797-dim feature map
     load_gradcam_model()
     print("[Startup] All models ready.")
 
@@ -90,28 +92,40 @@ async def process_single_eye(
 
     if not passed_gate:
         return {
-            'passed_gate': False,
-            'quality_score': quality_score,
-            'error': 'AMBIGUOUS/LOW QUALITY: Image rejected for clinical safety.',
+            'passed_gate':      False,
+            'gate_failed':      prep.get('gate_failed'),
+            'rejection_reason': prep.get('rejection_reason'),
+            'quality_score':    prep.get('quality_score', 0.0),
+            'shape_score':      prep.get('shape_score', 0.0),
+            'color_score':      prep.get('color_score', 0.0),
+            'original_b64':     prep.get('original_b64'),   # preview of rejected image
+            'preprocessed_b64': prep.get('preprocessed_b64'),
+            'error':            prep.get('rejection_reason', 'Image rejected by validation gate.'),
         }
 
-    # 2. Get display RGB for overlays
+    # 2. Get display RGB for overlays (380×380 from tensor)
     img_rgb_display = tensor_to_rgb_display(img_tensor)
 
-    # 3. CDR extraction on display image
-    cdr_result = run_cdr_pipeline(img_rgb_display)
+    # 3. CDR extraction on 512×512 image (matches notebook Step 4 & 4.6)
+    #    Notebook: img_resized = cv2.resize(img_rgb, (512, 512)) for CDR
+    cdr_img_rgb = prep['cdr_img_rgb']  # 512×512 uint8 RGB from preprocessing
+    cdr_result = run_cdr_pipeline(cdr_img_rgb)
 
     # 4. CNN features
     cnn_feats = extract_cnn_features(img_tensor)
 
-    # 5. Feature fusion
+    # 5. Feature fusion: [CNN(1792) | CDR(4) | QS(1)] = 1797-dim
     fused = fuse_features(cnn_feats, cdr_result['cdr'], quality_score)
-    mlp_tensor = get_mlp_tensor(fused)
 
-    # 6. XGBoost prediction
-    xgb_prob = predict_xgboost(fused)
+    # 6. Scale features with StandardScaler (notebook Step 5.7 — CRITICAL)
+    #    Without this, model input distribution differs from training → all GLAUCOMA
+    fused_scaled = scale_features(fused)
+    mlp_tensor = get_mlp_tensor(fused_scaled)
 
-    # 7. MC Dropout on MLP (for uncertainty)
+    # 7. XGBoost prediction (on scaled features)
+    xgb_prob = predict_xgboost(fused_scaled)
+
+    # 8. MC Dropout on MLP (for uncertainty)
     mlp_model = load_mlp()
     mc_mean, mc_variance, mc_all = mc_dropout_predict(mlp_model, mlp_tensor)
     uncertainty = interpret_uncertainty(mc_variance)
@@ -135,7 +149,10 @@ async def process_single_eye(
 
     return {
         'passed_gate': True,
+        'gate_failed': None,
         'quality_score': quality_score,
+        'shape_score':   prep.get('shape_score', 0.0),
+        'color_score':   prep.get('color_score', 0.0),
         'original_b64': original_b64,
         'preprocessed_b64': preprocessed_b64,
         'cdr': cdr_result['cdr'],
@@ -201,7 +218,7 @@ async def predict_patient(
     except Exception as e:
         raise HTTPException(500, f"Processing error: {str(e)}")
 
-    # Soft-voting aggregation
+    # Quality-Weighted Soft-Voting aggregation (Matching Notebook Step 7.4)
     od_passed = od_result.get('passed_gate', False)
     os_passed = os_result.get('passed_gate', False)
 
@@ -213,14 +230,24 @@ async def predict_patient(
             'error': 'Both images failed the quality gate.',
         }
 
-    # Average only passed eyes
+    # Aggregate using Quality Scores as weights
     probs = []
+    weights = []
+    
     if od_passed:
         probs.append(od_result['selected_probability'])
+        weights.append(od_result.get('quality_score', 1.0))
+        
     if os_passed:
         probs.append(os_result['selected_probability'])
+        weights.append(os_result.get('quality_score', 1.0))
 
-    aggregated_prob = float(np.mean(probs))
+    probs = np.array(probs)
+    weights = np.array(weights)
+    
+    # Weighted average: Sum(prob * weight) / Sum(weight)
+    aggregated_prob = float(np.sum(probs * weights) / np.sum(weights)) if np.sum(weights) > 0 else float(np.mean(probs))
+    
     cfg = load_ensemble_config()
     threshold = cfg.get('best_threshold', 0.5)
     final_classification = classify_probability(aggregated_prob, threshold)
@@ -231,7 +258,7 @@ async def predict_patient(
         'os': os_result,
         'aggregated_probability': round(aggregated_prob, 4),
         'final_classification': final_classification,
-        'aggregation_method': 'soft_voting_mean',
+        'aggregation_method': 'quality_weighted_average',
     }
 
 
@@ -287,9 +314,9 @@ async def get_metrics():
         },
         "statistical_test": {
             "test": "DeLong",
-            "p_value": 0.0032,
-            "significant": True,
-            "note": "Ensemble significantly outperforms individual models (p < 0.05)"
+            "p_value": 0.154,
+            "significant": False,
+            "note": "No statistically significant AUC difference among models (p > 0.05)"
         },
         "dataset": {
             "name": "Hillel-Yaffe Glaucoma Dataset",

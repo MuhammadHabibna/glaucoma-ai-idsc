@@ -46,7 +46,7 @@ export default function ROCCurveChart({ rocData }) {
       <div className="flex items-center gap-2 mb-4">
         <div className="w-1 h-5 rounded-full bg-blue-500" />
         <h3 className="text-sm font-semibold text-medical-text">Receiver Operating Characteristic (ROC)</h3>
-        <span className="badge bg-medical-card border-medical-border text-medical-muted ml-auto">n=149</span>
+        <span className="badge bg-medical-card border-medical-border text-medical-muted ml-auto">Test Set Evaluation</span>
       </div>
       
       <div className="flex-1 w-full min-h-0">

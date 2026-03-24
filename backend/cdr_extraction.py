@@ -121,9 +121,9 @@ def compute_cdr(disc_mask: np.ndarray, cup_mask: np.ndarray) -> Optional[Dict]:
     if not disc_contours or not cup_contours:
         return None
 
-    # Bounding rects for diameter
-    disc_rect = cv2.boundingRect(disc_contours[0])  # (x,y,w,h)
-    cup_rect = cv2.boundingRect(cup_contours[0])
+    # Bounding rects for diameter — use LARGEST contour (notebook Step 4.3)
+    disc_rect = cv2.boundingRect(max(disc_contours, key=cv2.contourArea))
+    cup_rect  = cv2.boundingRect(max(cup_contours,  key=cv2.contourArea))
 
     disc_w, disc_h = disc_rect[2], disc_rect[3]
     cup_w, cup_h = cup_rect[2], cup_rect[3]

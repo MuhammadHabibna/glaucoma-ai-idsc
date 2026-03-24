@@ -14,10 +14,12 @@ Ensemble: 0.5 * XGBoost + 0.5 * MLP (from ensemble_config.json)
 
 import os
 import json
+import pickle
 import torch
 import torch.nn as nn
 import torchvision.models as models
 import numpy as np
+import pandas as pd
 import xgboost as xgb
 from typing import Optional
 
@@ -28,6 +30,8 @@ MODEL_DIR  = os.path.join(BASE_DIR, 'model')
 MLP_PATH      = os.path.join(MODEL_DIR, 'mlp_model.pth')
 XGB_PATH      = os.path.join(MODEL_DIR, 'xgb_model.json')
 CONFIG_PATH   = os.path.join(MODEL_DIR, 'ensemble_config.json')
+SCALER_PATH   = os.path.join(MODEL_DIR, 'scaler.pkl')
+COLUMNS_PATH  = os.path.join(MODEL_DIR, 'feature_columns.pkl')
 
 CNN_FEATURE_DIM = 1792
 CDR_DIM         = 4
@@ -41,6 +45,10 @@ _efficientnet = None
 _mlp_model    = None
 _xgb_model    = None
 _ensemble_cfg = None
+_scaler       = None
+_scaler_loaded = False 
+_feature_cols = None
+_cols_loaded  = False
 
 
 # ─── MLP Classifier (exact architecture from notebook Cell 8) ─────────────────
@@ -127,6 +135,55 @@ def load_ensemble_config() -> dict:
     return _ensemble_cfg
 
 
+def load_scaler():
+    """Load StandardScaler from model/scaler.pkl."""
+    global _scaler, _scaler_loaded
+    if not _scaler_loaded:
+        _scaler_loaded = True
+        if os.path.exists(SCALER_PATH):
+            with open(SCALER_PATH, 'rb') as f:
+                _scaler = pickle.load(f)
+            print(f"[InferenceEngine] ✓ StandardScaler loaded from {SCALER_PATH}")
+        else:
+            print(f"[InferenceEngine] ⚠ scaler.pkl not found at {SCALER_PATH}")
+    return _scaler
+
+
+def load_feature_columns():
+    """Load list of 1797 feature names from model/feature_columns.pkl."""
+    global _feature_cols, _cols_loaded
+    if not _cols_loaded:
+        _cols_loaded = True
+        if os.path.exists(COLUMNS_PATH):
+            with open(COLUMNS_PATH, 'rb') as f:
+                _feature_cols = pickle.load(f)
+            print(f"[InferenceEngine] ✓ Feature columns loaded ({len(_feature_cols)})")
+        else:
+            print(f"[InferenceEngine] ⚠ feature_columns.pkl not found!")
+    return _feature_cols
+
+
+def scale_features(fused: np.ndarray) -> np.ndarray:
+    """
+    Apply StandardScaler to fused features (1797-dim).
+    Uses pandas DataFrame with explicit column names to match notebook.
+    """
+    scaler = load_scaler()
+    cols = load_feature_columns()
+    
+    if scaler is not None and cols is not None:
+        # Create DF to ensure consistency with notebook
+        X = pd.DataFrame([fused], columns=cols)
+        scaled = scaler.transform(X)
+        return scaled.flatten().astype(np.float32)
+    
+    # Fallback to numpy scaling if cols not available
+    if scaler is not None:
+        return scaler.transform(fused.reshape(1, -1)).flatten().astype(np.float32)
+        
+    return fused.astype(np.float32)
+
+
 # ─── Feature Extraction ───────────────────────────────────────────────────────
 
 def extract_cnn_features(img_tensor: torch.Tensor) -> np.ndarray:
@@ -171,12 +228,22 @@ def fuse_features(cnn_feats: np.ndarray,
 # ─── Inference Functions ──────────────────────────────────────────────────────
 
 def predict_xgboost(fused_features: np.ndarray) -> float:
-    """XGBoost probability prediction."""
+    """XGBoost probability prediction using DataFrame with column names."""
     xgb_model = load_xgboost()
+    cols = load_feature_columns()
+    
     if xgb_model is None:
         return float(np.random.uniform(0.3, 0.7))
-    X = fused_features.reshape(1, -1)
-    prob = xgb_model.predict_proba(X)[0, 1]
+    
+    if cols is not None:
+        # Use DataFrame for XGBoost to ensure feature name matching
+        X = pd.DataFrame([fused_features], columns=cols)
+        prob = xgb_model.predict_proba(X)[0, 1]
+    else:
+        # Fallback to numpy
+        X = fused_features.reshape(1, -1)
+        prob = xgb_model.predict_proba(X)[0, 1]
+        
     return float(prob)
 
 
